@@ -29,7 +29,7 @@ public class ResultPanel extends BaseScreen {
         scoreLabel = style.pixelLabel(" ", 24, UiStyle.TEXT);
 
         // Score breakdown: name on the left, points on the right.
-        String[] names = {"Survivors rescued", "Health remaining", "Everyone rescued bonus", "Time bonus"};
+        String[] names = {"Survivors rescued", "Health remaining", "Everyone rescued bonus"};
         pointLabels = new Label[names.length];
         Table breakdown = new Table();
         for (int i = 0; i < names.length; i++) {
@@ -52,21 +52,25 @@ public class ResultPanel extends BaseScreen {
 
     public void showResult(boolean success, LevelData level, GameBoard board, double seconds) {
         boolean finishedGame = success && !level.hasNextLevel();
+        String complete = level.isTutorial() ? "TRAINING COMPLETE" : "MISSION COMPLETE";
         titleLabel.setText(finishedGame ? "ALL LEVELS CLEARED"
-                : success ? "MISSION COMPLETE" : "MISSION FAILED");
-        summaryLabel.setText("Level " + level.getNumber() + ": rescued " + board.getRescuedCount()
+                : success ? complete : "MISSION FAILED");
+        String name = level.isTutorial() ? "Training" : "Level " + level.getNumber();
+        int total = (int) seconds;
+        String time = String.format("%d:%02d", total / 60, total % 60);
+        summaryLabel.setText(name + " in " + time + ": rescued " + board.getRescuedCount()
                 + " of " + board.getSurvivors().size() + " survivors (needed " + level.getTarget() + ")");
 
         pointLabels[0].setText(String.valueOf(scoreKeeper.rescuePoints(board)));
         pointLabels[1].setText(String.valueOf(scoreKeeper.healthPoints(board)));
         pointLabels[2].setText(String.valueOf(scoreKeeper.allRescuedBonus(board)));
-        pointLabels[3].setText(String.valueOf(scoreKeeper.timeBonus(seconds)));
-        scoreLabel.setText("SCORE " + scoreKeeper.calculateScore(board, seconds));
+        scoreLabel.setText("SCORE " + scoreKeeper.calculateScore(board));
 
         // The first option is what the player most likely wants next.
         menu.clearOptions();
         if (success && level.hasNextLevel()) {
-            menu.addOption("NEXT LEVEL", () -> game.startLevel(level.getNumber() + 1));
+            menu.addOption(level.isTutorial() ? "START LEVEL 1" : "NEXT LEVEL",
+                    () -> game.startLevel(level.getNumber() + 1));
         }
         menu.addOption(success ? "PLAY AGAIN" : "TRY AGAIN", () -> game.startLevel(level.getNumber()));
         menu.addOption("MAIN MENU", game::showMenu);

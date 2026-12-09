@@ -12,12 +12,12 @@ import org.junit.jupiter.api.Test;
 import rescuegrid.model.Direction;
 import rescuegrid.model.GameBoard;
 import rescuegrid.model.Survivor;
+import rescuegrid.model.rescuers.Medic;
 import rescuegrid.model.rescuers.Rescuer;
 
 /**
  * The three specials, carrying and delivering, on the real Level 1 map.
- * Level 1 starts the Medic at (16,3), the Engineer at (16,5), the Dog Handler at
- * (16,7); the storeroom survivor at (2,3) is behind the rubble door at (6,4).
+ * The storeroom survivor at (2,3) is behind the rubble door at (6,4).
  */
 class RescuerTest {
 
@@ -45,7 +45,7 @@ class RescuerTest {
     void scentFindsTheStoreroomSurvivorThroughRubble() throws InvalidMoveException {
         dogHandler.moveTo(7, 4);
         String message = dogHandler.specialAction(board);
-        assertTrue(message.contains("1 survivor"), message);
+        assertTrue(message.contains("found"), message);
         assertTrue(board.getSurvivorAt(2, 3).isRevealed());
     }
 
@@ -77,24 +77,24 @@ class RescuerTest {
 
     @Test
     void medicHealsTheFacedSurvivorUpToTheMaximum() throws InvalidMoveException {
-        Survivor survivor = board.getSurvivorAt(5, 13);
+        Survivor survivor = board.getSurvivorAt(2, 3); // the storeroom survivor
         for (int i = 0; i < 10; i++) {
             survivor.tickCondition();
         }
         int before = survivor.getCondition();
-        medic.moveTo(5, 12);
-        medic.setFacing(Direction.RIGHT);
+        medic.moveTo(2, 4);
+        medic.setFacing(Direction.LEFT);
         medic.specialAction(board);
-        assertEquals(Math.min(survivor.getMaxCondition(), before + 8), survivor.getCondition());
+        assertEquals(Math.min(survivor.getMaxCondition(), before + Medic.HEAL_AMOUNT), survivor.getCondition());
     }
 
     @Test
     void carryDeliverAndScore() {
-        Survivor survivor = board.getSurvivorAt(5, 13);
-        medic.moveTo(5, 13);
+        Survivor survivor = board.getSurvivorAt(2, 3);
+        medic.moveTo(2, 3);
         medic.pickUp(survivor);
         assertTrue(medic.isCarrying());
-        assertNull(board.getSurvivorAt(5, 13), "a carried survivor is no longer lying on the floor");
+        assertNull(board.getSurvivorAt(2, 3), "a carried survivor is no longer lying on the floor");
         assertEquals(Rescuer.CARRY_STEP_DELAY, medic.getStepDelay(), "carrying is slower");
 
         medic.moveTo(1, 28); // the exit
@@ -105,8 +105,8 @@ class RescuerTest {
         assertTrue(survivor.isRescued());
         assertEquals(1, board.getRescuedCount());
 
-        // 100 per rescue + 20 per health point left (3 x 5) + no all-rescued bonus + (120 - 30) time bonus
-        assertEquals(100 + 15 * 20 + 0 + 90, new ScoreKeeper().calculateScore(board, 30));
+        // 100 per rescue + 20 per health point left (3 roles x 5) + no all-rescued bonus (no time bonus)
+        assertEquals(100 + 15 * 20, new ScoreKeeper().calculateScore(board));
     }
 
     @Test

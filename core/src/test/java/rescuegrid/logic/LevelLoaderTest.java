@@ -21,7 +21,7 @@ class LevelLoaderTest {
     private final LevelLoader loader = new LevelLoader();
 
     @ParameterizedTest
-    @ValueSource(ints = {1, 2, 3})
+    @ValueSource(ints = {0, 1, 2, 3})
     void realLevelsLoad(int levelNumber) {
         LevelData level = LevelData.forLevel(levelNumber);
         GameBoard board = loader.load(level);
@@ -33,7 +33,7 @@ class LevelLoaderTest {
     void symbolsBecomeTheRightTiles() {
         GameBoard board = loader.parse(new String[] {
             "#######",
-            "#MEDCR#",
+            "#P..CR#",
             "#SF..X#",
             "#######",
         });
@@ -48,7 +48,7 @@ class LevelLoaderTest {
     void openBorderIsRejected() {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> loader.parse(new String[] {
             "#####",
-            "#MEDX",
+            "#P..X",
             "#####",
         }));
         assertTrue(e.getMessage().contains("border"), e.getMessage());
@@ -58,7 +58,7 @@ class LevelLoaderTest {
     void missingExitIsRejected() {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> loader.parse(new String[] {
             "######",
-            "#MED.#",
+            "#P...#",
             "######",
         }));
         assertTrue(e.getMessage().contains("exit"), e.getMessage());
@@ -68,7 +68,7 @@ class LevelLoaderTest {
     void unevenRowsAreRejected() {
         assertThrows(IllegalArgumentException.class, () -> loader.parse(new String[] {
             "######",
-            "#MEDX#",
+            "#P..X#",
             "#####",
         }));
     }
@@ -77,14 +77,14 @@ class LevelLoaderTest {
     void unknownSymbolIsRejected() {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> loader.parse(new String[] {
             "#######",
-            "#MEDQX#",
+            "#P..QX#",
             "#######",
         }));
         assertTrue(e.getMessage().contains("'Q'"), e.getMessage());
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {1, 2, 3})
+    @ValueSource(ints = {0, 1, 2, 3})
     void survivorsOnlyAppearOnTheirSpots(int levelNumber) {
         LevelData level = LevelData.forLevel(levelNumber);
         String[] rows = loader.readLines(level.getFileName());
@@ -93,7 +93,7 @@ class LevelLoaderTest {
             assertEquals(level.getSurvivorCount(), board.getSurvivors().size());
             for (Survivor survivor : board.getSurvivors()) {
                 char symbol = rows[survivor.getRow()].charAt(survivor.getCol());
-                assertTrue(symbol == 'S' || symbol == '?', "survivor on '" + symbol + "'");
+                assertTrue("Sm!T?".indexOf(symbol) >= 0, "survivor on '" + symbol + "'");
             }
         }
     }
@@ -116,10 +116,10 @@ class LevelLoaderTest {
     void tooFewSpotsIsRejected() {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> loader.parse(new String[] {
             "#######",
-            "#MEDSX#",
+            "#P..SX#",
             "#?....#",
             "#######",
-        }, Survivor.DEFAULT_CONDITION, 3, new Random(0)));
+        }, Survivor.DEFAULT_CONDITION, "ss", new Random(0)));
         assertTrue(e.getMessage().contains("possible spots"), e.getMessage());
     }
 }
