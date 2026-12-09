@@ -12,8 +12,7 @@ import rescuegrid.model.GameBoard;
 
 /**
  * The end-of-mission screen: the result, stars for the three goals (filled in
- * one by one), why it failed and a tip, and what to do next. Stars are the only
- * grade (decision 0018). The game waits here until the player picks an option.
+ * one by one), why it failed with a tip, and what to do next.
  */
 public class ResultPanel extends BaseScreen {
 
@@ -45,7 +44,6 @@ public class ResultPanel extends BaseScreen {
         tipLabel.setWrap(true);
         tipLabel.setAlignment(Align.center);
 
-        // Three big stars in a row.
         bigStars = new StarIcon[MissionReport.STAR_COUNT];
         starRow = new Table();
         for (int i = 0; i < bigStars.length; i++) {
@@ -53,7 +51,6 @@ public class ResultPanel extends BaseScreen {
             starRow.add(icon(bigStars[i], BIG_STAR)).size(BIG_STAR).padLeft(i == 0 ? 0 : 16);
         }
 
-        // Left column: each goal with a small star.
         goalStars = new StarIcon[MissionReport.STAR_COUNT];
         goalLabels = new Label[MissionReport.STAR_COUNT];
         goalList = new Table();
@@ -87,8 +84,8 @@ public class ResultPanel extends BaseScreen {
             goalLabels[i].setColor(report.isGoalMet(i) ? UiStyle.TEXT : UiStyle.TEXT_SECONDARY);
         }
 
-        String reason = report.getFailReason();
-        reasonLabel.setText(reason == null ? "" : reason);
+        reasonLabel.setText(MissionReport.describeEnd(board, level));
+        reasonLabel.setColor(success ? UiStyle.TEXT : UiStyle.ERROR);
         String tip = level.isTutorial() ? "You're ready for Level 1: the clock runs from the start there."
                 : report.getTip();
         tipLabel.setText(tip == null ? "A perfect rescue!" : tip);
@@ -103,7 +100,7 @@ public class ResultPanel extends BaseScreen {
         menu.addOption("LEVEL SELECT", game::showLevelSelect);
         menu.addOption("MAIN MENU", game::showMenu);
 
-        layOut(level.isTutorial(), reason != null, newBest && report.getStars() > 0);
+        layOut(level.isTutorial(), true, newBest && report.getStars() > 0); // the reason line always shows
         revealStars(level.isTutorial() ? 0 : report.getStars());
     }
 

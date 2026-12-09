@@ -4,19 +4,22 @@ import com.badlogic.gdx.graphics.Color;
 
 import rescuegrid.graphics.Painter;
 import rescuegrid.logic.InvalidMoveException;
+import rescuegrid.logic.TurnManager;
 import rescuegrid.model.GameBoard;
 import rescuegrid.model.Survivor;
 import rescuegrid.model.tiles.Tile;
 
 /**
- * The Medic treats survivors, buying them more time before they are lost, and
- * stabilises critical survivors so backup can fetch them. She treats the survivor
- * she is carrying or leading, or one lying on her tile or the tile she faces.
- * In training she can also practise on a dummy (a tile that isTreatable()).
+ * The Medic treats survivors to buy them time and stabilises critical ones so
+ * backup can fetch them. In training she can also treat the dummy.
  */
 public class Medic extends Rescuer {
 
     public static final int HEAL_AMOUNT = 8 * Survivor.POINTS_PER_TICK; // 8 world ticks of a serious survivor
+    /** What HEAL_AMOUNT is worth to a serious survivor, in seconds (the dummy gets the same). */
+    public static final double HEAL_SECONDS = 8 * TurnManager.TICK_SECONDS;
+
+    private Survivor lastPatient;
 
     private static final Color COLOR = Painter.rgb(220, 38, 38);
 
@@ -52,14 +55,25 @@ public class Medic extends Rescuer {
         if (patient == null) {
             Tile faced = getFacedTile(board);
             if (faced != null && faced.isTreatable()) {
+                faced.treat(HEAL_SECONDS);
+                lastPatient = null;
                 startCooldown();
-                return "Treated! On a real survivor, Treat gives them more time";
+                startKneel();
+                return "Treated! Its timer went up: Treat gives survivors more time";
             }
             throw new InvalidMoveException("Face or carry a survivor to treat");
         }
         String result = patient.treat(HEAL_AMOUNT); // a critical survivor is also stabilised
+        lastPatient = patient;
         startCooldown();
+        startKneel();
         return result;
+    }
+
+    /** The survivor just treated (null after treating the training dummy). */
+    @Override
+    public Survivor getLastHelped() {
+        return lastPatient;
     }
 
     @Override
@@ -92,7 +106,6 @@ public class Medic extends Rescuer {
         return COLOR;
     }
 
-    /** A white cross. */
     @Override
     protected void drawRoleIcon(Painter painter, float x, float y, float size) {
         float arm = size * 2 / 5;
