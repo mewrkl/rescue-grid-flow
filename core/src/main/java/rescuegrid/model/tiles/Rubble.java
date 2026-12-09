@@ -33,6 +33,12 @@ public class Rubble extends Tile {
     }
 
     /** The only tile the Engineer can clear. */
+    /** Scent gets through the gaps in a heap of rubble. */
+    @Override
+    public boolean letsScentThrough() {
+        return true;
+    }
+
     @Override
     public boolean isClearable() {
         return true;
@@ -46,6 +52,11 @@ public class Rubble extends Tile {
     @Override
     public String getImageKey() {
         return "rubble";
+    }
+
+    @Override
+    protected int getImageFrame() {
+        return pickVariant(1, 1);
     }
 
     /** A dusty base with a pile of irregular six-sided rocks. */

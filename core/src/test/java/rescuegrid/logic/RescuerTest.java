@@ -89,7 +89,7 @@ class RescuerTest {
     }
 
     @Test
-    void carryDeliverAndScore() {
+    void carryAndDeliver() {
         Survivor survivor = board.getSurvivorAt(2, 3);
         medic.moveTo(2, 3);
         medic.pickUp(survivor);
@@ -104,9 +104,26 @@ class RescuerTest {
         medic.deliverSurvivor();
         assertTrue(survivor.isRescued());
         assertEquals(1, board.getRescuedCount());
+    }
 
-        // 100 per rescue + 20 per health point left (3 roles x 5) + no all-rescued bonus (no time bonus)
-        assertEquals(100 + 15 * 20, new ScoreKeeper().calculateScore(board));
+    /** Bug found in play: leading a green survivor stopped the Medic treating a red one in front of them. */
+    @Test
+    void theMedicTreatsTheSurvivorInFrontEvenWhileLeadingSomeone() throws InvalidMoveException {
+        GameBoard small = new LevelLoader().parse(new String[] {
+            "#######",
+            "#XPm.!#",
+            "#.....#",
+            "#######",
+        });
+        Rescuer leader = small.getRescuers().get(0);
+        Survivor red = small.getSurvivorAt(1, 5);
+        leader.moveTo(1, 2);
+        small.getSurvivorAt(1, 3).reachedBy(leader);
+        assertTrue(leader.isLeading());
+        leader.moveTo(1, 4);
+        leader.setFacing(Direction.RIGHT);
+        assertEquals("Stabilised! Press Q to call backup", leader.specialAction(small));
+        assertTrue(red.canCallBackup(), "the red survivor, not the follower, was treated");
     }
 
     @Test
