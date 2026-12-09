@@ -8,30 +8,30 @@ import rescuegrid.model.Survivor;
 import rescuegrid.model.rescuers.Rescuer;
 
 /**
- * Red tag: too badly hurt to move. The Medic must stabilise them first, then
- * anyone can radio for backup (Q), and a stretcher team carries them out after
- * BACKUP_SECONDS. Their condition drains fast until they are stabilised.
+ * Red tag: too hurt to move. The Medic stabilises them, then any role can call
+ * backup (Q) and a stretcher team (logic.StretcherTeam) carries them out.
  */
 public class CriticalSurvivor extends Survivor {
 
+    /** How long the stretcher team takes to reach them when the way is clear. */
     public static final double BACKUP_SECONDS = 10.0;
 
     private static final Color RED = Painter.rgb(220, 50, 50);
     private static final Color BADGE = Painter.rgba(0, 0, 0, 190);
 
     private boolean stabilised;
-    private double backupSecondsLeft; // 0 = backup not called
+    private boolean backupCalled;
 
     public CriticalSurvivor(int row, int col, int ticksToLast) {
         super(row, col, ticksToLast);
         this.stabilised = false;
-        this.backupSecondsLeft = 0;
+        this.backupCalled = false;
     }
 
     @Override
     protected void goWith(Rescuer rescuer) throws InvalidMoveException {
         if (isBackupComing()) {
-            throw new InvalidMoveException("Backup arrives in " + (int) Math.ceil(backupSecondsLeft) + " s");
+            throw new InvalidMoveException("Backup is on the way. Leave them to the stretcher team");
         }
         if (!stabilised) {
             throw new InvalidMoveException("Critical: too hurt to move. The Medic must stabilise them (E)");
@@ -63,19 +63,16 @@ public class CriticalSurvivor extends Survivor {
         if (isBackupComing()) {
             throw new InvalidMoveException("Backup is already on the way");
         }
-        backupSecondsLeft = BACKUP_SECONDS;
+        backupCalled = true;
     }
 
-    /** Counts the backup down; when it reaches 0 the stretcher team has carried them out. */
+    /** Stops draining once backup is coming, so "You can keep searching" stays true. */
     @Override
-    public void update(double seconds) {
-        if (!isBackupComing() || isLost()) {
+    public void tickCondition() {
+        if (isBackupComing()) {
             return;
         }
-        backupSecondsLeft = Math.max(0, backupSecondsLeft - seconds);
-        if (backupSecondsLeft == 0) {
-            markRescued();
-        }
+        super.tickCondition();
     }
 
     @Override
@@ -104,7 +101,7 @@ public class CriticalSurvivor extends Survivor {
         return stabilised ? 1 : 3;
     }
 
-    /** Waiting for the Medic or for backup to be called. */
+    /** True until backup has been called. */
     @Override
     public boolean needsBackup() {
         return !isBackupComing();
@@ -116,15 +113,10 @@ public class CriticalSurvivor extends Survivor {
 
     @Override
     public boolean isBackupComing() {
-        return backupSecondsLeft > 0;
+        return backupCalled && !isRescued() && !isLost();
     }
 
-    @Override
-    public double getBackupSecondsLeft() {
-        return backupSecondsLeft;
-    }
-
-    /** Lying down instead of waving: they can't get up. */
+    /** Lying down instead of waving. */
     @Override
     protected void drawFigure(Painter painter, float x, float y, float size) {
         float head = size / 4;
@@ -135,7 +127,7 @@ public class CriticalSurvivor extends Survivor {
         painter.outlineOval(getOutlineColor(), x + size / 3 - head, bodyY - head / 8, head, head, 1);
     }
 
-    /** A white cross once stabilised, and the backup countdown while they wait. */
+    /** A white cross once stabilised. */
     @Override
     protected void drawExtras(Painter painter, float x, float y, float size) {
         if (stabilised) {

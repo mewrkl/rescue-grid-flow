@@ -7,7 +7,7 @@ package rescuegrid.logic;
 public class LevelData {
 
     public static final int LEVEL_COUNT = 3;
-    public static final int TUTORIAL = 0; // the training level, played before Level 1
+    public static final int TUTORIAL = 0;
 
     private final int number;
     private final String fileName;
@@ -36,10 +36,9 @@ public class LevelData {
     }
 
     /**
-     * Survivors' time (a serious one: 40/25/30 ticks = 120/75/90 s). Level 1, the
-     * first real level, is generous so new players learn the timers without losing
-     * everyone (2026-11-16); Levels 2 and 3 have more building to search, and
-     * aftershocks come faster.
+     * Survivor time is 40/25/30 ticks (120/75/90 s). Level 1 is generous so new
+     * players learn the timers without losing everyone; Levels 2 and 3 have more
+     * building to search, and aftershocks come faster.
      */
     public static LevelData forLevel(int number) {
         switch (number) {
@@ -48,7 +47,8 @@ public class LevelData {
             case 1:
                 return new LevelData(1, "/levels/level1.txt", 4, 3, 15, 40, "ms", 0.15, 1001L,
                         "Your first real call-out: no training card this time. Fire spreads, and nobody "
-                        + "tells you where survivors are, so listen for calls for HELP.");
+                        + "tells you where survivors are, so listen for calls for HELP. Cracked floor turns to "
+                        + "rubble in an aftershock.");
             case 2:
                 return new LevelData(2, "/levels/level2.txt", 5, 4, 12, 25, "msm", 0.20, 2002L,
                         "Lots of cracked floor: every aftershock turns it into rubble, so step off it when "
@@ -66,7 +66,6 @@ public class LevelData {
         return number < LEVEL_COUNT;
     }
 
-    /** What the HUD calls this level. */
     public String getTitle() {
         return isTutorial() ? "TRAINING" : "LEVEL " + number;
     }
@@ -83,7 +82,7 @@ public class LevelData {
         return fileName;
     }
 
-    /** How many survivors are in the building (fixed ones plus randomly placed ones). */
+    /** Fixed plus randomly placed survivors. */
     public int getSurvivorCount() {
         return survivorCount;
     }
@@ -116,7 +115,7 @@ public class LevelData {
         return seed;
     }
 
-    /** One or two sentences for the briefing card: what is new or hard about this level. */
+    /** Briefing-card text: what is new or hard about this level. */
     public String getWhatsNew() {
         return whatsNew;
     }

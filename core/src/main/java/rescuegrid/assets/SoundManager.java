@@ -11,10 +11,8 @@ import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.GdxRuntimeException;
 
 /**
- * Plays sound effects (libGDX Sound) and loops music (libGDX Music).
- * A missing file is skipped, so the game stays silent instead of crashing.
- * Music and sound effects each have a volume (0 to 100 %, set in Options) that is
- * saved (libGDX Preferences) for next time.
+ * Plays sound effects and loops music. A missing file is skipped, so the game
+ * stays silent instead of crashing. Both volumes (0 to 100 %) are saved.
  */
 public class SoundManager implements Disposable {
 
@@ -27,7 +25,7 @@ public class SoundManager implements Disposable {
     private static final String[] SOUND_KEYS = {
         "click", "switch", "step", "denied", "bark", "clear_rubble", "heal", "pickup", "rescued",
         "fire_spread", "aftershock_warning", "aftershock", "hurt", "downed", "survivor_lost",
-        "success", "failure", "radio", "help_call", "time_warning", "star"
+        "success", "failure", "radio", "help_call", "time_warning", "star", "spray"
     };
 
     private final HashMap<String, Sound> sounds;
@@ -45,7 +43,7 @@ public class SoundManager implements Disposable {
         this.soundVolume = 100;
     }
 
-    /** Loads every sound effect once at startup, and the volumes saved last time. */
+    /** Also loads the saved volumes. */
     public void loadAll() {
         settings = Gdx.app.getPreferences(SETTINGS_NAME);
         boolean musicWasOn = settings.getBoolean(MUSIC_ON_KEY, true);

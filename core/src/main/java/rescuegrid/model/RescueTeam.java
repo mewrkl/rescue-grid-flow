@@ -8,10 +8,9 @@ import rescuegrid.logic.InvalidMoveException;
 import rescuegrid.model.rescuers.Rescuer;
 
 /**
- * The three roles of the rescue team. Only one of them is on the map at a time
- * (the active one); switching role takes a short "changing gear" pause, and the
- * new role takes over the old one's place and whoever they were helping.
- * Each role keeps its own health and cooldown.
+ * The three roles of the rescue team. Only the active one is on the map; switching
+ * takes a short gear-change pause, and the new role takes over the old one's place
+ * and whoever they were helping.
  */
 public class RescueTeam {
 
@@ -27,7 +26,7 @@ public class RescueTeam {
         this.gearChangeLeft = 0;
     }
 
-    /** Adds a role. The first one added starts on the map; the others wait at its spot. */
+    /** The first role added starts on the map; the others wait at its spot. */
     public void add(Rescuer rescuer) {
         if (!members.isEmpty()) {
             rescuer.moveTo(getActive().getRow(), getActive().getCol());
@@ -35,18 +34,31 @@ public class RescueTeam {
         members.add(rescuer);
     }
 
-    /** Called every frame: cooldowns recharge for every role, even the ones off the map. */
+    private Extinguisher extinguisher;
+
+    public void giveExtinguisher() {
+        if (extinguisher == null) {
+            extinguisher = new Extinguisher();
+        }
+    }
+
+    /** Null until the team takes one from a wall. */
+    public Extinguisher getExtinguisher() {
+        return extinguisher;
+    }
+
+    /** Cooldowns recharge for every role, including those off the map. */
     public void tick(double seconds) {
         for (Rescuer member : members) {
             member.tick(seconds);
         }
+        if (extinguisher != null) {
+            extinguisher.tick(seconds);
+        }
         gearChangeLeft = Math.max(0, gearChangeLeft - seconds);
     }
 
-    /**
-     * Switches to the role at this index (0 = Medic, 1 = Engineer, 2 = Dog Handler).
-     * Throws if that role is already on the map or is down.
-     */
+    /** index: 0 = Medic, 1 = Engineer, 2 = Dog Handler. */
     public void switchTo(int index) throws InvalidMoveException {
         Rescuer chosen = members.get(index);
         if (index == activeIndex) {
@@ -58,7 +70,6 @@ public class RescueTeam {
         handOver(index);
     }
 
-    /** Switches to the next role that is still standing (Tab). */
     public void switchToNext() throws InvalidMoveException {
         for (int step = 1; step < members.size(); step++) {
             int index = (activeIndex + step) % members.size();
@@ -70,10 +81,7 @@ public class RescueTeam {
         throw new InvalidMoveException("Nobody else can take over");
     }
 
-    /**
-     * If the role on the map was downed, the next standing role takes over at once.
-     * Returns true if that happened.
-     */
+    /** If the active role is down, the next standing one takes over; true if it did. */
     public boolean replaceDowned() {
         if (!getActive().isDowned()) {
             return false;
@@ -96,7 +104,6 @@ public class RescueTeam {
         gearChangeLeft = GEAR_CHANGE_SECONDS;
     }
 
-    /** The role on the map. */
     public Rescuer getActive() {
         return members.get(activeIndex);
     }
@@ -105,12 +112,12 @@ public class RescueTeam {
         return activeIndex;
     }
 
-    /** Read-only view of all three roles, in key order. */
+    /** Read-only, in key order. */
     public List<Rescuer> getMembers() {
         return Collections.unmodifiableList(members);
     }
 
-    /** True while the new role is still putting on their gear (can't move or act). */
+    /** While true, the new role can't move or act. */
     public boolean isChangingGear() {
         return gearChangeLeft > 0;
     }
@@ -120,7 +127,6 @@ public class RescueTeam {
         return 1 - gearChangeLeft / GEAR_CHANGE_SECONDS;
     }
 
-    /** True when every role is down: the mission fails. */
     public boolean isWipedOut() {
         for (Rescuer member : members) {
             if (!member.isDowned()) {
