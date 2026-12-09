@@ -1,0 +1,35 @@
+package rescuegrid.logic;
+
+/**
+ * Something that happened during a world tick, such as a rescuer getting
+ * burned. The logic records events; GamePanel turns them into sounds and messages.
+ */
+public class GameEvent {
+
+    /** The kinds of things that can happen. */
+    public enum Type {
+        RESCUER_HURT,
+        RESCUER_DOWNED,
+        FIRE_SPREAD,
+        SURVIVOR_LOST,
+        AFTERSHOCK_WARNING,
+        AFTERSHOCK
+    }
+
+    private final Type type;
+    private final String message;
+
+    public GameEvent(Type type, String message) {
+        this.type = type;
+        this.message = message;
+    }
+
+    public Type getType() {
+        return type;
+    }
+
+    /** Text for the HUD, or "" if this event needs no message. */
+    public String getMessage() {
+        return message;
+    }
+}
