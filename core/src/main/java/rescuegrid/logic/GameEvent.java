@@ -10,8 +10,11 @@ public class GameEvent {
     public enum Type {
         RESCUER_HURT,
         RESCUER_DOWNED,
+        ROLE_TAKEOVER,
         FIRE_SPREAD,
         SURVIVOR_LOST,
+        BACKUP_ARRIVED,
+        HELP_CALL,
         AFTERSHOCK_WARNING,
         AFTERSHOCK
     }

@@ -15,6 +15,10 @@ public class TurnManager {
 
     public static final double TICK_SECONDS = 3.0;
     public static final double WARNING_SECONDS = 5.0; // aftershock warning time
+    public static final double HELP_RANGE = 12;        // tiles: how far a call for help carries
+    public static final double HELP_INTERVAL = 6.0;    // seconds between one survivor's calls
+    public static final double HELP_CALL_SECONDS = 1.5; // how long each call shows on screen
+    private static final double HELP_OFFSET = 1.9;     // so survivors don't all call at once
 
     private final GameBoard board;
     private final HazardManager hazards;
@@ -26,6 +30,7 @@ public class TurnManager {
     private int ticksUntilAftershock;
     private boolean warningGiven;
     private boolean evacuated;
+    private final int[] lastCall; // which call each survivor made last (for the sound)
 
     public TurnManager(GameBoard board, HazardManager hazards, LevelData level) {
         this.board = board;
@@ -37,12 +42,14 @@ public class TurnManager {
         this.ticksUntilAftershock = level.getAftershockTicks();
         this.warningGiven = false;
         this.evacuated = false;
+        this.lastCall = new int[board.getSurvivors().size()];
     }
 
     /** Called every frame by GamePanel with the seconds since the last frame. */
     public void update(double seconds) {
         elapsedSeconds += seconds;
         secondsSinceTick += seconds;
+        updateSurvivors(seconds);
         // "while", not "if": if the game ever lags by more than one tick, we catch up.
         while (secondsSinceTick >= TICK_SECONDS) {
             secondsSinceTick -= TICK_SECONDS;
@@ -52,6 +59,12 @@ public class TurnManager {
             warningGiven = true;
             hazards.planCollapses(board);
             events.add(new GameEvent(GameEvent.Type.AFTERSHOCK_WARNING, ""));
+        }
+        checkHelpCalls();
+        // If fire or a collapse downed the rescuer on the map, the next role takes over.
+        if (board.getTeam().replaceDowned()) {
+            events.add(new GameEvent(GameEvent.Type.ROLE_TAKEOVER,
+                    "The " + board.getActiveRescuer().getName() + " takes over"));
         }
     }
 
@@ -70,6 +83,17 @@ public class TurnManager {
         // 6. The end check happens in isMissionOver(), which GamePanel asks every frame.
     }
 
+    /** Every frame: lets each survivor count down (backup for critical survivors). */
+    private void updateSurvivors(double seconds) {
+        for (Survivor survivor : board.getSurvivors()) {
+            boolean wasRescued = survivor.isRescued();
+            survivor.update(seconds);
+            if (!wasRescued && survivor.isRescued()) {
+                events.add(new GameEvent(GameEvent.Type.BACKUP_ARRIVED, "Backup carried a survivor out"));
+            }
+        }
+    }
+
     private void tickSurvivors() {
         for (Survivor survivor : board.getSurvivors()) {
             boolean wasLost = survivor.isLost();
@@ -78,35 +102,22 @@ public class TurnManager {
                 events.add(new GameEvent(GameEvent.Type.SURVIVOR_LOST, "A survivor didn't make it"));
             }
         }
-        // A rescuer can't keep carrying someone who was lost.
-        for (Rescuer rescuer : board.getRescuers()) {
-            if (rescuer.isCarrying() && rescuer.getCarriedSurvivor().isLost()) {
-                rescuer.dropSurvivor();
-            }
+        // A rescuer can't keep carrying or leading someone who was lost.
+        Rescuer rescuer = board.getActiveRescuer();
+        if (rescuer.isCarrying() && rescuer.getCarriedSurvivor().isLost()) {
+            rescuer.dropSurvivor();
+        }
+        if (rescuer.isLeading() && rescuer.getFollower().isLost()) {
+            rescuer.releaseFollower();
         }
     }
 
     /**
      * True when the team has left through the exit, no survivors are left in the
-     * building, or every rescuer is downed.
+     * building, or all three roles are downed.
      */
     public boolean isMissionOver() {
-        if (evacuated) {
-            return true;
-        }
-        boolean survivorsLeft = false;
-        for (Survivor survivor : board.getSurvivors()) {
-            if (!survivor.isRescued() && !survivor.isLost()) {
-                survivorsLeft = true;
-            }
-        }
-        boolean rescuersLeft = false;
-        for (Rescuer rescuer : board.getRescuers()) {
-            if (!rescuer.isDowned()) {
-                rescuersLeft = true;
-            }
-        }
-        return !survivorsLeft || !rescuersLeft;
+        return evacuated || board.getStillInsideCount() == 0 || board.getTeam().isWipedOut();
     }
 
     /** True when at least the level's target number of survivors were rescued. */
@@ -143,6 +154,48 @@ public class TurnManager {
     /** True if the coming aftershock will collapse the tile at (row, col). */
     public boolean willCollapse(int row, int col) {
         return hazards.willCollapse(board, row, col);
+    }
+
+    /**
+     * Survivors nobody has found yet call for help every HELP_INTERVAL seconds, if
+     * the rescuer is within HELP_RANGE tiles (through walls: you can hear them).
+     * Returns the ones calling right now, so the game can show where they are.
+     */
+    public List<Survivor> getCallingSurvivors() {
+        List<Survivor> calling = new ArrayList<>();
+        List<Survivor> survivors = board.getSurvivors();
+        for (int i = 0; i < survivors.size(); i++) {
+            Survivor survivor = survivors.get(i);
+            double phase = (elapsedSeconds + i * HELP_OFFSET) % HELP_INTERVAL;
+            if (phase < HELP_CALL_SECONDS && canCall(survivor)) {
+                calling.add(survivor);
+            }
+        }
+        return calling;
+    }
+
+    private boolean canCall(Survivor survivor) {
+        if (!survivor.isWaiting() || survivor.isRevealed()) {
+            return false;
+        }
+        Rescuer rescuer = board.getActiveRescuer();
+        double rows = survivor.getRow() - rescuer.getRow();
+        double cols = survivor.getCol() - rescuer.getCol();
+        return Math.sqrt(rows * rows + cols * cols) <= HELP_RANGE;
+    }
+
+    /** Records a HELP_CALL event each time a survivor starts a new call (one sound per call). */
+    private void checkHelpCalls() {
+        List<Survivor> survivors = board.getSurvivors();
+        for (int i = 0; i < survivors.size(); i++) {
+            int call = (int) ((elapsedSeconds + i * HELP_OFFSET) / HELP_INTERVAL);
+            if (call != lastCall[i]) {
+                lastCall[i] = call;
+                if (canCall(survivors.get(i))) {
+                    events.add(new GameEvent(GameEvent.Type.HELP_CALL, ""));
+                }
+            }
+        }
     }
 
     /** Hands over everything that happened since the last call, and forgets it. */

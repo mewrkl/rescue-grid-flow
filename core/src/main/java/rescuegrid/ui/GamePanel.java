@@ -10,6 +10,7 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.glutils.HdpiUtils;
 import com.badlogic.gdx.scenes.scene2d.ui.Image;
+import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.utils.ScreenUtils;
 
@@ -22,7 +23,9 @@ import rescuegrid.logic.InvalidMoveException;
 import rescuegrid.logic.LevelData;
 import rescuegrid.logic.LevelLoader;
 import rescuegrid.logic.MovementCalculator;
+import rescuegrid.logic.ObjectiveTracker;
 import rescuegrid.logic.TurnManager;
+import rescuegrid.logic.Tutorial;
 import rescuegrid.model.Direction;
 import rescuegrid.model.GameBoard;
 import rescuegrid.model.GameState;
@@ -54,6 +57,7 @@ public class GamePanel extends BaseScreen {
     private static final Color REMEMBERED = Painter.rgba(0, 0, 0, 150);
     private static final Color FACED_TILE = Painter.rgba(255, 255, 255, 150);
     private static final Color PAUSE_SCRIM = Painter.rgba(0, 0, 0, 170);
+    private static final Color GEAR_BAR_BACK = Painter.rgba(0, 0, 0, 180);
     private static final double WARNING_PULSES_PER_SECOND = 1.5;
     private static final float EDGE_GLOW_WIDTH = 48;
     private static final float EDGE_GLOW_ALPHA = 0.22f;
@@ -62,6 +66,11 @@ public class GamePanel extends BaseScreen {
     private final SoundManager sounds;
     private final Painter painter;
     private final HudPanel hud;
+    private final ObjectivePanel objectivePanel;
+    private final ObjectiveTracker objectives;
+    private final Table tutorialCard;
+    private final Label tutorialStep;
+    private final Label tutorialPrompt;
     private final Toast toast;
     private final Table pauseCard;
     private final Camera camera;
@@ -75,7 +84,7 @@ public class GamePanel extends BaseScreen {
     private GameBoard board;
     private LevelData level;
     private TurnManager turns;
-    private Rescuer activeRescuer;
+    private Tutorial tutorial; // null except in the training level
     private GameState state;
     private double shakeSecondsLeft;
     private int shakePixels;
@@ -86,6 +95,11 @@ public class GamePanel extends BaseScreen {
         this.sounds = game.getSounds();
         this.painter = game.getPainter();
         this.hud = new HudPanel(style, this);
+        this.objectivePanel = new ObjectivePanel(style);
+        this.objectives = new ObjectiveTracker();
+        this.tutorialStep = style.pixelLabel(" ", 8, UiStyle.TEXT_SECONDARY);
+        this.tutorialPrompt = style.label(" ", UiStyle.TEXT);
+        this.tutorialCard = buildTutorialCard();
         this.toast = new Toast(style);
         this.pauseCard = buildPauseCard();
         this.camera = new Camera(VIEW_ROWS, VIEW_COLS, TILE_SIZE);
@@ -98,14 +112,28 @@ public class GamePanel extends BaseScreen {
         this.shakeRandom = new Random();
         this.state = GameState.MENU;
 
-        // Left: the map area, with the pause card in the middle and messages near the bottom.
-        // Right: a 1 px line and the HUD.
+        // Left: the map area, with the objectives top left, the pause card in the
+        // middle and messages near the bottom. Right: a 1 px line and the HUD.
         Table mapArea = new Table();
+        mapArea.add(objectivePanel).left().top().pad(16).row();
         mapArea.add(pauseCard).expand().row();
+        mapArea.add(tutorialCard).padBottom(8).row();
         mapArea.add(toast).padBottom(32);
         root.add(mapArea).width(VIEW_WIDTH).expandY().fillY();
         root.add(new Image(style.solid(UiStyle.BORDER))).width(1).fillY();
         root.add(hud).width(HudPanel.WIDTH - 1).fillY();
+    }
+
+    /** The training prompt near the bottom of the map: step number and what to do. */
+    private Table buildTutorialCard() {
+        Table card = new Table();
+        card.setBackground(style.smallCard());
+        card.defaults().left();
+        tutorialPrompt.setWrap(true);
+        card.add(tutorialStep).row();
+        card.add(tutorialPrompt).width(560).padTop(8).row();
+        card.setVisible(false);
+        return card;
     }
 
     /** A small card listing the pause keys. Hidden until Esc is pressed. */
@@ -127,17 +155,19 @@ public class GamePanel extends BaseScreen {
     public void startLevel(int levelNumber) {
         level = LevelData.forLevel(levelNumber);
         board = loader.load(level, new Random()); // new Random(): survivors in different spots each time
-        turns = new TurnManager(board, new HazardManager(level.getSeed()), level);
-        activeRescuer = board.getRescuers().get(0);
+        turns = new TurnManager(board, new HazardManager(level), level);
         minimap.setBoard(board);
-        minimap.setActiveRescuer(activeRescuer);
+        tutorial = level.isTutorial() ? new Tutorial() : null;
+        tutorialCard.setVisible(tutorial != null);
         keys.clear();
         shakeSecondsLeft = 0;
         pauseCard.setVisible(false);
-        movement.computeSight(board, activeRescuer);
-        camera.follow(activeRescuer.getRow(), activeRescuer.getCol(), board.getRows(), board.getCols());
-        toast.show("Save " + level.getTarget() + " of the " + level.getSurvivorCount() + " survivors");
-        hud.refresh(board, activeRescuer, turns, level);
+        movement.computeSight(board, active());
+        camera.follow(active().getRow(), active().getCol(), board.getRows(), board.getCols());
+        if (tutorial == null) {
+            toast.show("Save " + level.getTarget() + " of the " + level.getSurvivorCount() + " survivors");
+        }
+        refreshPanels();
 
         sounds.loopMusic("gameplay");
         state = GameState.PLAYING;
@@ -190,19 +220,14 @@ public class GamePanel extends BaseScreen {
 
         handleActionKeys();
         handleMovement();
-        for (Rescuer rescuer : board.getRescuers()) {
-            rescuer.tick(seconds);
-        }
-        turns.update(seconds);
+        board.getTeam().tick(seconds);
+        turns.update(seconds); // also sends in the next role if the one on the map was downed
         handleEvents(turns.takeEvents());
-        if (activeRescuer.isDowned()) {
-            switchToNext();
-        }
-        movement.computeSight(board, activeRescuer); // the map may have changed, so look again
+        movement.computeSight(board, active()); // the map may have changed, so look again
         shakeSecondsLeft = Math.max(0, shakeSecondsLeft - seconds);
 
-        camera.follow(activeRescuer.getDrawRow(), activeRescuer.getDrawCol(), board.getRows(), board.getCols());
-        hud.refresh(board, activeRescuer, turns, level);
+        camera.follow(active().getDrawRow(), active().getDrawCol(), board.getRows(), board.getCols());
+        refreshPanels();
         keys.endFrame();
 
         if (turns.isMissionOver()) {
@@ -210,28 +235,70 @@ public class GamePanel extends BaseScreen {
         }
     }
 
-    /** One-shot keys: switching rescuer and the special action. */
+    /** Updates the sidebar, the objectives and (in training) the tutorial prompt. */
+    private void refreshPanels() {
+        hud.refresh(board, active(), turns, level);
+        // In training the tutorial card says what to do, so the objectives show no "next step".
+        String next = tutorial == null ? objectives.getNextStep(board, turns) : null;
+        objectivePanel.refresh(objectives.getObjectives(board, turns, level), next);
+        if (tutorial != null) {
+            tutorial.update(board, turns);
+            tutorialStep.setText("TRAINING  " + tutorial.getStepNumber() + " / " + tutorial.getStepCount());
+            tutorialPrompt.setText(tutorial.getPrompt(turns));
+        }
+    }
+
+    /** The rescuer on the map right now. */
+    private Rescuer active() {
+        return board.getActiveRescuer();
+    }
+
+    /** One-shot keys: changing role and the special action. */
     private void handleActionKeys() {
         if (keys.wasPressed(Input.Keys.NUM_1)) {
-            switchTo(0);
+            switchRole(0);
         } else if (keys.wasPressed(Input.Keys.NUM_2)) {
-            switchTo(1);
+            switchRole(1);
         } else if (keys.wasPressed(Input.Keys.NUM_3)) {
-            switchTo(2);
+            switchRole(2);
         } else if (keys.wasPressed(Input.Keys.TAB)) {
-            switchToNext();
+            switchRole(-1);
         }
 
-        if (keys.wasPressed(Input.Keys.E)) {
+        if (keys.wasPressed(Input.Keys.Q)) {
             try {
-                // Runs the Medic's, Engineer's or Dog Handler's own version.
-                String result = activeRescuer.specialAction(board);
-                sounds.play(activeRescuer.getSpecialSound());
-                toast.show(result);
+                checkNotChangingGear();
+                toast.show(active().callBackup(board));
+                sounds.play("radio");
+                if (tutorial != null) {
+                    tutorial.onBackupCalled();
+                }
             } catch (InvalidMoveException e) {
                 sounds.play("denied");
                 toast.show(e.getMessage());
             }
+        }
+
+        if (keys.wasPressed(Input.Keys.E)) {
+            try {
+                checkNotChangingGear();
+                // Runs the Medic's, Engineer's or Dog Handler's own version.
+                String result = active().specialAction(board);
+                sounds.play(active().getSpecialSound());
+                toast.show(result);
+                if (tutorial != null) {
+                    tutorial.onAbility(active().getSpecialName());
+                }
+            } catch (InvalidMoveException e) {
+                sounds.play("denied");
+                toast.show(e.getMessage());
+            }
+        }
+    }
+
+    private void checkNotChangingGear() throws InvalidMoveException {
+        if (board.getTeam().isChangingGear()) {
+            throw new InvalidMoveException("Changing gear...");
         }
     }
 
@@ -241,13 +308,19 @@ public class GamePanel extends BaseScreen {
         if (direction == null) {
             return;
         }
-        activeRescuer.setFacing(direction); // turn even if the step is blocked
-        if (!activeRescuer.canStep() || !movement.canStep(board, activeRescuer, direction)) {
+        if (board.getTeam().isChangingGear()) {
+            return; // can't walk while putting on the new role's gear
+        }
+        Rescuer rescuer = active();
+        rescuer.setFacing(direction); // turn even if the step is blocked
+        if (!rescuer.canStep() || !movement.canStep(board, rescuer, direction)) {
             return;
         }
-        activeRescuer.moveTo(activeRescuer.getRow() + direction.getRowChange(),
-                activeRescuer.getCol() + direction.getColChange());
+        rescuer.moveTo(rescuer.getRow() + direction.getRowChange(), rescuer.getCol() + direction.getColChange());
         sounds.play("step");
+        if (tutorial != null) {
+            tutorial.onStep();
+        }
         afterStep();
     }
 
@@ -273,11 +346,12 @@ public class GamePanel extends BaseScreen {
      * reached) leave the building. Anywhere else, pick up a survivor on this tile.
      */
     private void afterStep() {
-        int row = activeRescuer.getRow();
-        int col = activeRescuer.getCol();
+        Rescuer rescuer = active();
+        int row = rescuer.getRow();
+        int col = rescuer.getCol();
         Tile here = board.getTile(row, col);
-        if (here.isExit() && activeRescuer.isCarrying()) {
-            activeRescuer.deliverSurvivor();
+        if (here.isExit() && (rescuer.isCarrying() || rescuer.isLeading())) {
+            rescuer.deliverAll();
             sounds.play("rescued");
             if (turns.isTargetReached() && board.getStillInsideCount() > 0) {
                 toast.show("Step off and back on to leave");
@@ -291,49 +365,32 @@ public class GamePanel extends BaseScreen {
             }
             return;
         }
-        if (!activeRescuer.isCarrying()) {
-            Survivor survivor = board.getSurvivorAt(row, col);
-            if (survivor != null) {
-                survivor.reveal();
-                activeRescuer.pickUp(survivor);
+        Survivor survivor = board.getSurvivorAt(row, col);
+        if (survivor != null) {
+            survivor.reveal();
+            try {
+                survivor.reachedBy(rescuer); // follows, is picked up, or says what they need
                 sounds.play("pickup");
+            } catch (InvalidMoveException e) {
+                toast.show(e.getMessage());
             }
         }
     }
 
-    private void switchTo(int index) {
-        Rescuer chosen = board.getRescuers().get(index);
-        if (chosen == activeRescuer) {
-            return;
-        }
-        if (chosen.isDowned()) {
+    /** Changes the role on the map (index 0/1/2, or -1 for the next one). */
+    private void switchRole(int index) {
+        try {
+            if (index < 0) {
+                board.getTeam().switchToNext();
+            } else {
+                board.getTeam().switchTo(index);
+            }
+            sounds.play("switch");
+            toast.show("Changing to the " + active().getName());
+        } catch (InvalidMoveException e) {
             sounds.play("denied");
-            toast.show(chosen.getName() + " is down");
-            return;
+            toast.show(e.getMessage());
         }
-        setActive(chosen);
-    }
-
-    /** Switches to the next rescuer in the list who is still standing. */
-    private void switchToNext() {
-        List<Rescuer> team = board.getRescuers();
-        int current = team.indexOf(activeRescuer);
-        for (int step = 1; step <= team.size(); step++) {
-            Rescuer candidate = team.get((current + step) % team.size());
-            if (!candidate.isDowned()) {
-                if (candidate != activeRescuer) {
-                    setActive(candidate);
-                }
-                return;
-            }
-        }
-    }
-
-    private void setActive(Rescuer rescuer) {
-        activeRescuer = rescuer;
-        minimap.setActiveRescuer(rescuer);
-        movement.computeSight(board, rescuer);
-        sounds.play("switch");
     }
 
     private void togglePause() {
@@ -365,11 +422,20 @@ public class GamePanel extends BaseScreen {
                 case RESCUER_DOWNED:
                     sounds.play("downed");
                     break;
+                case ROLE_TAKEOVER:
+                    sounds.play("switch");
+                    break;
                 case FIRE_SPREAD:
                     sounds.play("fire_spread");
                     break;
                 case SURVIVOR_LOST:
                     sounds.play("survivor_lost");
+                    break;
+                case BACKUP_ARRIVED:
+                    sounds.play("rescued");
+                    break;
+                case HELP_CALL:
+                    sounds.play("help_call");
                     break;
                 case AFTERSHOCK_WARNING:
                     sounds.play("aftershock_warning");
@@ -418,16 +484,21 @@ public class GamePanel extends BaseScreen {
         drawFog();
         drawSurvivors();
         drawFacedTile();
-        drawRescuers();
+        drawRescuer();
+        drawHelpCalls();
         painter.end();
     }
 
     /** Things on top of the map that never scroll or shake: the minimap and the pause veil. */
     private void drawOverlay() {
         painter.begin(overlayCamera.combined);
+        // Bottom-right corner: the objectives use the top-left, and the exit is often at the top.
         float width = board.getCols() * MINIMAP_SCALE;
-        minimap.draw(painter, VIEW_WIDTH - width - MINIMAP_MARGIN, MINIMAP_MARGIN, MINIMAP_SCALE, assets);
+        float height = board.getRows() * MINIMAP_SCALE;
+        minimap.draw(painter, VIEW_WIDTH - width - MINIMAP_MARGIN, VIEW_HEIGHT - height - MINIMAP_MARGIN,
+                MINIMAP_SCALE, assets);
         drawEdgeGlow();
+        drawHelpArrows();
         if (state == GameState.PAUSED) {
             painter.fillRect(PAUSE_SCRIM, 0, 0, VIEW_WIDTH, VIEW_HEIGHT);
         }
@@ -474,6 +545,53 @@ public class GamePanel extends BaseScreen {
         }
     }
 
+    /**
+     * A survivor calling for help shows a ring and "HELP!" where they are, even in
+     * the dark. You know roughly where to go, but you still have to find the way.
+     */
+    private void drawHelpCalls() {
+        float ring = (float) ((turns.getElapsedSeconds() * 1.5) % 1.0); // grows from 0 to 1, then restarts
+        Color edge = new Color(1, 1, 1, 0.9f * (1 - ring));
+        for (Survivor survivor : turns.getCallingSurvivors()) {
+            if (!camera.isInView(survivor.getRow(), survivor.getCol())) {
+                continue;
+            }
+            float cx = camera.toMapX(survivor.getCol()) + TILE_SIZE / 2f;
+            float cy = camera.toMapY(survivor.getRow()) + TILE_SIZE / 2f;
+            float size = TILE_SIZE * (0.4f + 1.2f * ring);
+            painter.outlineOval(edge, cx - size / 2, cy - size / 2, size, size, 2);
+            painter.text("HELP!", Color.WHITE, cx, cy - TILE_SIZE * 0.8f);
+        }
+    }
+
+    /** For calls from off screen: an arrow at the edge of the view pointing towards them. */
+    private void drawHelpArrows() {
+        float centerX = VIEW_WIDTH / 2f;
+        float centerY = VIEW_HEIGHT / 2f;
+        float margin = 40;
+        for (Survivor survivor : turns.getCallingSurvivors()) {
+            if (camera.isInView(survivor.getRow(), survivor.getCol())) {
+                continue;
+            }
+            float dx = camera.toScreenX(survivor.getCol()) + TILE_SIZE / 2f - centerX;
+            float dy = camera.toScreenY(survivor.getRow()) + TILE_SIZE / 2f - centerY;
+            // Walk out from the middle until we touch the edge of the view (minus a margin).
+            float scale = Math.min((centerX - margin) / Math.max(1, Math.abs(dx)),
+                    (centerY - margin) / Math.max(1, Math.abs(dy)));
+            float x = centerX + dx * scale;
+            float y = centerY + dy * scale;
+            float length = (float) Math.sqrt(dx * dx + dy * dy);
+            float ux = dx / length;
+            float uy = dy / length;
+            float tip = 14;
+            painter.fillPolygon(Color.WHITE,
+                    x + ux * tip, y + uy * tip,
+                    x - ux * tip / 2 - uy * tip * 0.7f, y - uy * tip / 2 + ux * tip * 0.7f,
+                    x - ux * tip / 2 + uy * tip * 0.7f, y - uy * tip / 2 - ux * tip * 0.7f);
+            painter.text("HELP!", Color.WHITE, x - ux * 28, y - uy * 28 - 6);
+        }
+    }
+
     /** A faint orange glow at the edges of the map that pulses until the aftershock. */
     private void drawEdgeGlow() {
         if (!turns.isAftershockComing()) {
@@ -503,7 +621,7 @@ public class GamePanel extends BaseScreen {
         }
     }
 
-    /** Survivors only appear once revealed (seen, or found by the dog). */
+    /** Survivors only appear once revealed (seen, or found by the dog), plus the one following you. */
     private void drawSurvivors() {
         for (Survivor survivor : board.getSurvivors()) {
             if (survivor.isWaiting() && survivor.isRevealed()
@@ -512,11 +630,17 @@ public class GamePanel extends BaseScreen {
                         TILE_SIZE, assets);
             }
         }
+        Survivor follower = active().getFollower();
+        if (follower != null) {
+            double progress = active().stepProgress(); // slides along with the rescuer
+            follower.draw(painter, camera.toMapX(follower.getDrawCol(progress)),
+                    camera.toMapY(follower.getDrawRow(progress)), TILE_SIZE, assets);
+        }
     }
 
     /** A dashed outline on the tile the active rescuer faces: that's where E acts. */
     private void drawFacedTile() {
-        Tile faced = activeRescuer.getFacedTile(board);
+        Tile faced = active().getFacedTile(board);
         if (faced == null || state != GameState.PLAYING) {
             return;
         }
@@ -524,17 +648,20 @@ public class GamePanel extends BaseScreen {
                 TILE_SIZE - 6, TILE_SIZE - 6, 2, 6);
     }
 
-    private void drawRescuers() {
-        for (Rescuer rescuer : board.getRescuers()) {
-            if (rescuer.isDowned() || !camera.isInView(rescuer.getDrawRow(), rescuer.getDrawCol())) {
-                continue;
-            }
-            float x = camera.toMapX(rescuer.getDrawCol());
-            float y = camera.toMapY(rescuer.getDrawRow());
-            if (rescuer == activeRescuer) {
-                painter.outlineRect(Color.WHITE, x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4, 2);
-            }
-            rescuer.draw(painter, x, y, TILE_SIZE, assets);
+    /** The one rescuer on the map, with a bar above them while they change gear. */
+    private void drawRescuer() {
+        Rescuer rescuer = active();
+        if (rescuer.isDowned()) {
+            return;
+        }
+        float x = camera.toMapX(rescuer.getDrawCol());
+        float y = camera.toMapY(rescuer.getDrawRow());
+        rescuer.draw(painter, x, y, TILE_SIZE, assets);
+        if (board.getTeam().isChangingGear()) {
+            float width = TILE_SIZE - 12;
+            float progress = (float) board.getTeam().getGearChangeProgress();
+            painter.fillRect(GEAR_BAR_BACK, x + 6, y - 10, width, 6);
+            painter.fillRect(UiStyle.TEXT, x + 6, y - 10, width * progress, 6);
         }
     }
 }
